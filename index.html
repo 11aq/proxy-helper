@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Intranet Proxy Pivot Helper - 内网代理拓扑与指令生成器</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="glass-bg"></div>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="app-header">
+            <div class="logo-area">
+                <div class="logo-icon">
+                    <svg viewBox="0 0 24 24" width="24" height="24">
+                        <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+                <div class="logo-text">
+                    <h1>Intranet Proxy Helper</h1>
+                    <p>内网代理拓扑与指令生成器</p>
+                </div>
+            </div>
+            <div class="header-actions">
+                <span class="label">常用场景预设:</span>
+                <select id="scenario-select" class="custom-select">
+                    <option value="custom">—— 自定义空白画布 ——</option>
+                    <option value="vps-socks5" selected>1. 简单双向代理 (VPS SOCKS5)</option>
+                    <option value="frp-reverse">2. FRP内网穿透反向代理 (经典双层)</option>
+                    <option value="chisel-chain">3. Chisel级联多层代理 (三层路由)</option>
+                    <option value="neoreg-webshell">4. Neo-reGeorg WebShell隧道</option>
+                    <option value="gost-chain">5. Gost多层加密转发链</option>
+                </select>
+                <button id="btn-import-topo" class="btn btn-secondary" style="margin-right: 8px;">
+                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <line x1="16" y1="13" x2="8" y2="13"/>
+                        <line x1="16" y1="17" x2="8" y2="17"/>
+                        <polyline points="10 9 9 9 8 9"/>
+                    </svg>
+                    导入拓扑
+                </button>
+                <button id="btn-toggle-sidebar" class="btn btn-secondary" style="margin-right: 8px;">
+                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;">
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                        <line x1="9" y1="3" x2="9" y2="21"/>
+                    </svg>
+                    <span>收起侧栏</span>
+                </button>
+                <button id="btn-reset" class="btn btn-secondary">
+                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                    重置画布
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Workspace -->
+        <main class="workspace">
+            <!-- Left Pane: Visual Canvas -->
+            <section class="canvas-panel card">
+                <div class="panel-header">
+                    <div class="panel-title">
+                        <span class="indicator live"></span>
+                        <h2>拓扑网络设计器 (Topology Canvas)</h2>
+                    </div>
+                    <div class="canvas-tips">鼠标拖拽节点移动，选中节点后在右侧编辑属性。点击连接线编辑隧道类型。</div>
+                </div>
+                <div class="canvas-wrapper">
+                    <!-- SVG Interactive Canvas -->
+                    <svg id="topology-svg" width="100%" height="100%">
+                        <defs>
+                            <!-- Grid Pattern -->
+                            <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+                                <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255,255,255,0.03)" stroke-width="1"/>
+                                <circle cx="40" cy="40" r="1.5" fill="rgba(255,255,255,0.08)"/>
+                            </pattern>
+                            
+                            <!-- Arrow Marker -->
+                            <marker id="arrow" viewBox="0 0 10 10" refX="28" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--color-primary)"/>
+                            </marker>
+                            <marker id="arrow-selected" viewBox="0 0 10 10" refX="28" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--color-accent)"/>
+                            </marker>
+                            
+                            <!-- Glow Filters -->
+                            <filter id="glow-node" x="-20%" y="-20%" width="140%" height="140%">
+                                <feGaussianBlur stdDeviation="4" result="blur" />
+                                <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                            </filter>
+                        </defs>
+                        <!-- Grid Background -->
+                        <rect width="100%" height="100%" fill="url(#grid)"/>
+                        
+                        <!-- Viewport Group for Zoom & Pan -->
+                        <g id="viewport-group">
+                            <!-- Drawing Group for lines -->
+                            <g id="links-group"></g>
+                            <!-- Drawing Group for nodes -->
+                            <g id="nodes-group"></g>
+                        </g>
+                    </svg>
+                    
+                    <!-- Canvas Toolbar (Floating) -->
+                    <div class="canvas-toolbar">
+                        <button id="add-attacker" class="tool-btn" title="添加攻击机">
+                            <span class="tool-icon attacker">A</span>
+                            <span>+ 攻击机</span>
+                        </button>
+                        <button id="add-vps" class="tool-btn" title="添加公网VPS">
+                            <span class="tool-icon vps">V</span>
+                            <span>+ VPS</span>
+                        </button>
+                        <button id="add-pivot" class="tool-btn" title="添加内网跳板机">
+                            <span class="tool-icon pivot">P</span>
+                            <span>+ 跳板机</span>
+                        </button>
+                        <button id="add-target" class="tool-btn" title="添加目标机器">
+                            <span class="tool-icon target">T</span>
+                            <span>+ 目标机</span>
+                        </button>
+                        <button id="btn-export-png" class="tool-btn" title="导出拓扑图" style="border-left: 1px solid rgba(255,255,255,0.15); padding-left: 12px; margin-left: 4px;">
+                            <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" style="margin-right: 4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                            <span>导出图</span>
+                        </button>
+                        <button id="btn-lock-canvas" class="tool-btn" title="锁定画布" style="border-left: 1px solid rgba(255,255,255,0.15); padding-left: 12px; margin-left: 4px;">
+                            <svg id="lock-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" style="margin-right: 4px;">
+                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                                <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
+                            </svg>
+                            <span>锁定画布</span>
+                        </button>
+                        <div class="zoom-controls" style="border-left: 1px solid rgba(255,255,255,0.15); padding-left: 12px; margin-left: 4px; display: flex; gap: 4px;">
+                            <button id="btn-zoom-in" class="tool-btn" title="放大" style="min-width: 28px; padding: 0 6px;">+</button>
+                            <button id="btn-zoom-out" class="tool-btn" title="缩小" style="min-width: 28px; padding: 0 6px;">-</button>
+                            <button id="btn-zoom-reset" class="tool-btn" title="重置视角" style="min-width: 44px; padding: 0 6px; font-size: 0.75rem;">1:1</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Pane: Side Tabs (Config & Outputs) -->
+            <section class="side-panel card">
+                <nav class="tab-nav">
+                    <button class="tab-btn active" data-tab="config-tab">
+                        <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                        参数配置
+                    </button>
+                    <button class="tab-btn" data-tab="commands-tab">
+                        <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                        生成命令与配置
+                    </button>
+                    <button class="tab-btn" data-tab="guide-tab">
+                        <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                        代理防乱秘籍
+                    </button>
+                </nav>
+
+                <div class="tab-content-wrapper">
+                    <!-- Tab 1: Config -->
+                    <div id="config-tab" class="tab-content active">
+                        <!-- Node Config Area -->
+                        <div id="node-config-panel" class="config-section">
+                            <h3 class="section-title">节点属性编辑</h3>
+                            <div class="config-empty-state">
+                                <svg viewBox="0 0 24 24" width="48" height="48" stroke="rgba(255,255,255,0.2)" stroke-width="1.5" fill="none">
+                                    <circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>
+                                </svg>
+                                <p>在左侧画布上选择一个主机节点以编辑其属性</p>
+                            </div>
+                            
+                            <form id="node-form" class="config-form hidden">
+                                <div class="form-group">
+                                    <label>节点名称</label>
+                                    <input type="text" id="node-name" class="form-control">
+                                </div>
+                                <div class="form-group row">
+                                    <div class="col">
+                                        <label>主网卡 IP</label>
+                                        <input type="text" id="node-ip" class="form-control" placeholder="10.10.10.10">
+                                    </div>
+                                    <div class="col">
+                                        <label>内网网卡 IP (可选)</label>
+                                        <input type="text" id="node-ip2" class="form-control" placeholder="192.168.1.10">
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>操作系统</label>
+                                    <div class="radio-group">
+                                        <label class="radio-label">
+                                            <input type="radio" name="node-os" value="linux" checked>
+                                            <span>Linux</span>
+                                        </label>
+                                        <label class="radio-label">
+                                            <input type="radio" name="node-os" value="windows">
+                                            <span>Windows</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>网络角色说明</label>
+                                    <textarea id="node-desc" class="form-control" rows="2" placeholder="用于记录机器用途..."></textarea>
+                                </div>
+                                <div class="form-group" style="margin-top: 8px; padding-top: 12px; border-top: 1px dashed var(--color-border);">
+                                    <label>建立隧道至下跳节点</label>
+                                    <div style="display: flex; gap: 8px;">
+                                        <select id="link-target-select" class="form-control" style="flex: 1;">
+                                            <option value="">-- 选择目标节点 --</option>
+                                        </select>
+                                        <button type="button" id="btn-create-link" class="btn btn-primary btn-sm" style="white-space: nowrap;">建立连接</button>
+                                    </div>
+                                </div>
+                                <button type="button" id="btn-delete-node" class="btn btn-danger" style="margin-top: 8px;">删除此节点</button>
+                            </form>
+                        </div>
+
+                        <!-- Tunnel Config Area -->
+                        <div id="tunnel-config-panel" class="config-section border-top">
+                            <h3 class="section-title">隧道连接配置</h3>
+                            <div class="config-empty-state">
+                                <p>点击两个节点之间的连线，或者从上游指向下游创建隧道连接。</p>
+                            </div>
+                            
+                            <form id="tunnel-form" class="config-form hidden">
+                                <div class="form-group">
+                                    <label>传输隧道工具</label>
+                                    <select id="tunnel-tool" class="form-control">
+                                        <option value="chisel">Chisel (推荐：HTTP隧道/自协商端口)</option>
+                                        <option value="frp">FRP (稳定内网穿透)</option>
+                                        <option value="gost">Gost (极简多层转发)</option>
+                                        <option value="neoreg">Neo-reGeorg (WebShell HTTP隧道)</option>
+                                        <option value="ssh">SSH Port Forwarding (传统通道)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>代理模式</label>
+                                    <select id="tunnel-mode" class="form-control">
+                                        <option value="reverse-socks5">反向代理 (SOCKS5 - 推荐)</option>
+                                        <option value="forward-socks5">正向代理 (SOCKS5)</option>
+                                        <option value="port-forward">端口转发 (Port Mapping)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group row">
+                                    <div class="col">
+                                        <label>隧道监听端口 (本地/VPS)</label>
+                                        <input type="number" id="tunnel-local-port" class="form-control" value="1080">
+                                    </div>
+                                    <div class="col" id="remote-port-wrapper">
+                                        <label>远端映射端口</label>
+                                        <input type="number" id="tunnel-remote-port" class="form-control" value="8080">
+                                    </div>
+                                </div>
+                                <div class="form-group" id="webshell-url-wrapper">
+                                    <label>Neo-reGeorg WebShell URL</label>
+                                    <input type="text" id="webshell-url" class="form-control" placeholder="http://target/tunnel.php">
+                                </div>
+                                <div class="btn-group">
+                                    <button type="button" id="btn-delete-link" class="btn btn-danger">删除连接</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Tab 2: Commands & Configs -->
+                    <div id="commands-tab" class="tab-content">
+                        <div class="commands-header">
+                            <h3>代理搭建操作手册</h3>
+                            <button id="btn-copy-all" class="btn btn-sm btn-primary">复制完整手册</button>
+                        </div>
+                        <div class="instructions-timeline" id="instructions-container">
+                            <!-- Populated dynamically via JS -->
+                        </div>
+                    </div>
+
+                    <!-- Tab 3: Cheat Sheet -->
+                    <div id="guide-tab" class="tab-content">
+                        <div class="guide-container">
+                            <h3>💡 内网代理防搞乱三大铁律</h3>
+                            <div class="guide-card">
+                                <h4>一、端口守恒定律 📌</h4>
+                                <p>在开始前，规划好你的端口。<strong>不要用默认端口！</strong></p>
+                                <ul>
+                                    <li><strong>10000~10099</strong>: 留给内网反向连接 VPS 的管理端口 (FRP 绑定的 7000，Chisel 的 8080)</li>
+                                    <li><strong>1080, 1081, 1082</strong>: 本地攻击机的 SOCKS 代理出口。对应一级、二级、三级代理</li>
+                                    <li><strong>33890+, 22000+</strong>: 内网机器远程桌面的映射端口</li>
+                                </ul>
+                            </div>
+                            
+                            <div class="guide-card">
+                                <h4>二、Proxychains 一定要选 `quiet_mode` 🤫</h4>
+                                <p>修改 `/etc/proxychains.conf`，将 `quiet_mode` 的注释取消。这样可以避免大量连接状态刷屏，干扰漏洞利用工具的输出。</p>
+                                <p>此外，使用 **`chain_len = 1`** 还是 **`dynamic_chain`**：</p>
+                                <ul>
+                                    <li><strong>dynamic_chain</strong>: 节点挂了会自动跳过（如果做了高可用）。</li>
+                                    <li><strong>strict_chain</strong>: 严格按照列表顺序代理，适合精准穿透。</li>
+                                </ul>
+                            </div>
+
+                            <div class="guide-card">
+                                <h4>三、防火墙逃逸与协议选择 🛡️</h4>
+                                <ul>
+                                    <li><strong>强杀 TCP 连接</strong>: 若防火墙严格监控非网页端口的出站流量，改用 <strong>Chisel</strong>（走 HTTP/Websocket，80 或 443 端口）。</li>
+                                    <li><strong>无出网权限</strong>: 目标只能被动接受请求，用 <strong>Neo-reGeorg</strong> 把流量塞进 Web 页面请求（通过上传 PHP/ASPX 脚本）。</li>
+                                    <li><strong>UDP 流量</strong>: gost 对 UDP 的支持极佳。</li>
+                                </ul>
+                            </div>
+
+                            <div class="guide-card">
+                                <h4>🛠️ 工具快速一句话启动备忘</h4>
+                                <pre><code># Gost 开启 Socks5
+gost -L=socks5://:1080
+
+# Chisel 快速反向 Socks5
+# VPS端:
+chisel server -p 8080 --reverse
+# 靶机端:
+chisel client VPS_IP:8080 R:socks
+
+# FRP 端口映射
+# frps.toml: bindPort = 7000
+# frpc.toml: [[proxies]] type = "tcp", localIP = "127.0.0.1", localPort = 3389, remotePort = 33890</code></pre>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Import Modal Overlay -->
+    <div id="import-modal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2>批量导入网络拓扑</h2>
+                <button id="btn-close-modal" class="modal-close-btn">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="modal-instruction">
+                    粘贴包含机器信息的表格（如 Markdown 表格、CSV、逗号/空格分隔文本）到下方。系统将基于相同的 IP /24 网段自动识别并建立层级路由拓扑。
+                </p>
+                <textarea id="import-text" class="form-control import-textarea" placeholder="| 机器 | IP | OS | 角色 |
+| Pivot | 192.168.154.118 / 192.168.182.100 | Ubuntu | 外网入口 |
+| SP01 | 192.168.182.44 / 192.168.129.63 | Windows Server 2019 | 双网卡跳板 |
+| 129.66 | 192.168.129.66 | Linux | Target1 |"></textarea>
+                <div class="import-help">
+                    <span class="help-title">💡 导入规则说明：</span>
+                    <ul>
+                        <li>每一行代表一台主机。必须按列提供：<strong>机器名称、IP 地址、操作系统、网络角色</strong>。</li>
+                        <li>多网卡主机支持使用 <code>/</code>、<code>,</code> 或空格分隔多个 IP，算法会智能计算公共子网路由。</li>
+                        <li>操作系统将自动映射为 Linux / Windows 对应的环境。</li>
+                    </ul>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button id="btn-cancel-import" class="btn btn-secondary">取消</button>
+                <button id="btn-confirm-import" class="btn btn-primary">确认解析并导入</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- UI Scripts -->
+    <script src="generators.js"></script>
+    <script src="topology.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
